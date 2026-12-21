@@ -1,5 +1,12 @@
 # Moonlight PC
 
+> **Fork of [Nonary/moonlight-qt](https://github.com/Nonary/moonlight-qt)** with extra DualSense support, for the
+> [matching Vibepollo fork](https://github.com/verusferro/vibepollo-dualsense): host-controlled player and mute LEDs,
+> LED brightness and volumes, headphone jack reporting (Linux), and controller audio on plugged headphones over Bluetooth.
+> Settings add the controller type shown to the host, DualSense audio mode and speaker volume, a low battery warning,
+> 10-bit SDR, detailed stats, and a shortcut (hold Share + Options for 3 seconds) that switches a controller to Xbox and back.
+> Also has moonlight-stream's fix for CVE-2026-41210. The old fork is in branch `windows-2026`.
+
 [Moonlight PC](https://moonlight-stream.org) is an open source PC client for NVIDIA GameStream and [Sunshine](https://github.com/LizardByte/Sunshine).
 
 Moonlight also has mobile versions for [Android](https://github.com/moonlight-stream/moonlight-android) and [iOS](https://github.com/moonlight-stream/moonlight-ios).
