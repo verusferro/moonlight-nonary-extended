@@ -4,6 +4,7 @@
 #include "backend/computermanager.h"
 
 #include "SDL_compat.h"
+#include "dualsensejack.h"
 #include "dualsensetriggers.h"
 #include "steamcontroller/steamcontrollersdl.h"
 
@@ -17,6 +18,7 @@ struct GamepadState {
     SDL_GameController* controller;
     bool hapticsAttached;
     bool speakerPcmAttached;
+    DualSenseJack* jack; // Owned. Deleted before the haptics backend is detached.
     SDL_JoystickID jsId;
     short index;
     // Owned by the Steam Controller (2026) driver, not SDL: controller stays null and the SDL
@@ -114,7 +116,7 @@ public:
 
     void setControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, uint8_t b);
 
-    void setAdaptiveTriggers(uint16_t controllerNumber, DualSenseOutputReport *report);
+    void sendDualSenseOutput(uint16_t controllerNumber, DualSenseOutputReport *report);
 
 
 
@@ -170,6 +172,8 @@ private:
     uint8_t moonlightControllerType(SDL_GameController* controller);
 
     void sendControllerArrival(GamepadState* state);
+
+    void attachDualSenseJack(GamepadState* state);
 
     void sendGamepadState(GamepadState* state);
 

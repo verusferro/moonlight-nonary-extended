@@ -18,6 +18,12 @@ public:
     static constexpr size_t inputFrames = 512;
     static constexpr size_t reportBytes = 398;
 
+    struct Route {
+        bool headphones = false;
+        uint8_t speakerVolume = 0x64;
+        uint8_t headphoneVolume = 0x7f;
+    };
+
     DualSenseBtAudio() {
         int error = 0;
         encoder = opus_encoder_create(48000, 2, OPUS_APPLICATION_RESTRICTED_LOWDELAY, &error);
@@ -48,7 +54,7 @@ public:
     }
 
     bool make(uint8_t reportSequence, uint8_t audioSequence, const int16_t* stereo, const uint8_t* haptics,
-              std::array<uint8_t, reportBytes>& out, bool includeHaptics = true) {
+              std::array<uint8_t, reportBytes>& out, bool includeHaptics, const Route& route) {
         if (!ready() || !stereo || (includeHaptics && !haptics)) return false;
         std::array<int16_t, 480 * 2> resampled{};
         for (size_t i = 0; i < 480; ++i) {
@@ -71,15 +77,17 @@ public:
         out[10] = audioSequence;
         out[11] = 0x90; out[12] = 63;
         // Set only audio-related flags; unrelated LEDs/triggers remain owned by SDL.
-        out[13] = 0xa0; out[14] = 0x80; out[18] = 0x64;
-        out[20] = 0x30; out[50] = 0x02;
+        out[13] = route.headphones ? 0x90 : 0xa0; out[14] = 0x80;
+        out[17] = route.headphoneVolume; out[18] = route.speakerVolume;
+        out[20] = route.headphones ? 0x00 : 0x30; out[50] = 0x02;
         size_t offset = 76;
         if (includeHaptics) {
             out[offset++] = 0x92; out[offset++] = 64;
             std::copy_n(haptics, 64, out.begin() + offset);
             offset += 64;
         }
-        out[offset++] = 0x93; out[offset++] = 200;
+        // The payload type selects the output: 0x13 speaker, 0x16 headphones.
+        out[offset++] = route.headphones ? 0x96 : 0x93; out[offset++] = 200;
         std::copy(encoded.begin(), encoded.end(), out.begin() + offset);
         checksum(out.data(), out.size());
         return true;

@@ -55,7 +55,7 @@
 #define SDL_CODE_GAMECONTROLLER_RUMBLE_TRIGGERS 102
 #define SDL_CODE_GAMECONTROLLER_SET_MOTION_EVENT_STATE 103
 #define SDL_CODE_GAMECONTROLLER_SET_CONTROLLER_LED 104
-#define SDL_CODE_GAMECONTROLLER_SET_ADAPTIVE_TRIGGERS 105
+#define SDL_CODE_GAMECONTROLLER_DUALSENSE_OUTPUT 105
 
 #include <openssl/rand.h>
 
@@ -286,24 +286,37 @@ void Session::clSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g
     SDL_PushEvent(&setControllerLEDEvent);
 }
 
-void Session::clSetAdaptiveTriggers(uint16_t controllerNumber, uint8_t eventFlags, uint8_t typeLeft, uint8_t typeRight, uint8_t *left, uint8_t *right){
-    if (controllerNumber >= MAX_GAMEPADS || !left || !right) return;
+static void pushDualSenseOutput(uint16_t controllerNumber, const DualSenseOutputReport& report)
+{
     // We push an event for the main thread to handle in order to properly synchronize
     // with the removal of game controllers that could result in our game controller
     // going away during this callback.
-    SDL_Event setControllerLEDEvent = {};
-    setControllerLEDEvent.type = SDL_USEREVENT;
-    setControllerLEDEvent.user.code = SDL_CODE_GAMECONTROLLER_SET_ADAPTIVE_TRIGGERS;
-    setControllerLEDEvent.user.data1 = (void*)(uintptr_t)controllerNumber;
+    SDL_Event event = {};
+    event.type = SDL_USEREVENT;
+    event.user.code = SDL_CODE_GAMECONTROLLER_DUALSENSE_OUTPUT;
+    event.user.data1 = (void*)(uintptr_t)controllerNumber;
 
     // Based on the following SDL code:
     // https://github.com/libsdl-org/SDL/blob/120c76c84bbce4c1bfed4e9eb74e10678bd83120/test/testgamecontroller.c#L286-L307
     DualSenseOutputReport *state = (DualSenseOutputReport *) SDL_malloc(sizeof(DualSenseOutputReport));
     if (!state) return;
-    *state = makeDualSenseTriggerReport(eventFlags, typeLeft, typeRight, left, right);
+    *state = report;
 
-    setControllerLEDEvent.user.data2 = (void *) state;
-    if (SDL_PushEvent(&setControllerLEDEvent) <= 0) SDL_free(state);
+    event.user.data2 = (void *) state;
+    if (SDL_PushEvent(&event) <= 0) SDL_free(state);
+}
+
+void Session::clSetAdaptiveTriggers(uint16_t controllerNumber, uint8_t eventFlags, uint8_t typeLeft, uint8_t typeRight, uint8_t *left, uint8_t *right){
+    if (controllerNumber >= MAX_GAMEPADS || !left || !right) return;
+    pushDualSenseOutput(controllerNumber, makeDualSenseTriggerReport(eventFlags, typeLeft, typeRight, left, right));
+}
+
+void Session::clDualSenseOutput(uint16_t controllerNumber, uint16_t validMask, uint8_t playerLeds, uint8_t ledBrightness, uint8_t micLed, uint8_t speakerVolume, uint8_t headphoneVolume)
+{
+    if (controllerNumber >= MAX_GAMEPADS) return;
+    // Bluetooth audio reports carry the volume too and would undo a one-time change.
+    DualSenseHaptics::setVolumes(controllerNumber, validMask, speakerVolume, headphoneVolume);
+    pushDualSenseOutput(controllerNumber, makeDualSenseControlsReport(validMask, playerLeds, ledBrightness, micLed, speakerVolume, headphoneVolume));
 }
 
 bool Session::chooseDecoder(StreamingPreferences::VideoDecoderSelection vds,
@@ -2233,6 +2246,7 @@ bool Session::startConnectionAsync()
     // k_ConnCallbacks, which keeps its V1 layout. They are delivered straight to the driver's
     // registry (not through the SDL event queue: haptics are latency sensitive and the driver
     // has its own writer thread). The extended common-c is required (steamcontrollerprotocol.h).
+    LiSetDualSenseOutputCallback(clDualSenseOutput);
     int err = LiStartConnectionWithSteamController(&hostInfo, &m_StreamConfig,
                                                    &k_ConnCallbacks,
                                                    &m_VideoCallbacks,
@@ -2648,8 +2662,8 @@ void Session::exec()
                                                  (uint8_t)((uintptr_t)event.user.data2 >> 8),
                                                  (uint8_t)((uintptr_t)event.user.data2));
                 break;
-            case SDL_CODE_GAMECONTROLLER_SET_ADAPTIVE_TRIGGERS:
-                m_InputHandler->setAdaptiveTriggers((uint16_t)(uintptr_t)event.user.data1,
+            case SDL_CODE_GAMECONTROLLER_DUALSENSE_OUTPUT:
+                m_InputHandler->sendDualSenseOutput((uint16_t)(uintptr_t)event.user.data1,
                                                     (DualSenseOutputReport *)event.user.data2);
                 break;
             case SDL_CODE_STEAM_CONTROLLER_LINK:

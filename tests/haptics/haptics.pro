@@ -26,4 +26,4 @@ win32 {
     LIBS += -pthread
 }
 INCLUDEPATH += ../../app ../../moonlight-common-c/moonlight-common-c/src
-SOURCES += tst_dualsensehaptics.cpp ../../app/streaming/input/dualsensehid.cpp
+SOURCES += tst_dualsensehaptics.cpp ../../app/streaming/input/dualsensehid.cpp ../../app/streaming/input/dualsensejack.cpp

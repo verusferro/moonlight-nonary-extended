@@ -19,6 +19,7 @@
 #include <cstdio>
 #endif
 #include "dualsensehaptics.h"
+#include <ControllerDualSense.h>
 #include <ControllerHaptics.h>
 #include <ControllerSpeakerPcm.h>
 
@@ -80,6 +81,9 @@ uint64_t allocateSpeakerOwner(std::atomic<uint64_t>& counter) {
 }
 
 struct Backend {
+    std::atomic<bool> headphones{false};
+    std::atomic<uint8_t> speakerVolume{0x64};
+    std::atomic<uint8_t> headphoneVolume{0x7f};
     std::atomic<uint64_t> speakerOwnerToken{allocateSpeakerOwner(nextSpeakerOwnerToken)};
     // Dedicated device-submission gate. Never acquire it under registryMutex.
     std::mutex speakerSubmissionMutex;
@@ -401,7 +405,8 @@ struct Playback final : Backend {
                     if (!validOwner) return !includeHaptics || write(sequence++, samples);
                     std::array<uint8_t, DualSenseBtAudio::reportBytes> report{};
                     return speaker->make(sequence++, audioSequence++, speakerSamples.data(),
-                                         samples, report, includeHaptics) &&
+                                         samples, report, includeHaptics,
+                                         {headphones, speakerVolume, headphoneVolume}) &&
                            output->write(report.data(), report.size());
                 });
             } else
@@ -980,7 +985,7 @@ bool DualSenseHaptics::attach(unsigned slot, SDL_GameController* controller) {
         // stacks allow haptic reports but reject the larger audio report.
         const std::array<int16_t, DualSenseBtAudio::inputFrames * 2> silence{};
         std::array<uint8_t, DualSenseBtAudio::reportBytes> report{};
-        if (speaker->make(0, 0, silence.data(), nullptr, report, false) &&
+        if (speaker->make(0, 0, silence.data(), nullptr, report, false, {}) &&
             playback->output->configure(report.data(), report.size())) {
             playback->speaker = std::move(speaker);
             playback->firstReportSequence = 1;
@@ -1017,6 +1022,18 @@ uint64_t DualSenseHaptics::speakerOwner(unsigned slot) {
   std::lock_guard<std::mutex> lock(registryMutex);
   if (slot >= registry.size() || !registry[slot]) return 0;
   return registry[slot]->speakerOwnerToken;
+}
+
+void DualSenseHaptics::setHeadphones(unsigned slot, bool connected) {
+  std::lock_guard<std::mutex> lock(registryMutex);
+  if (slot < registry.size() && registry[slot]) registry[slot]->headphones = connected;
+}
+
+void DualSenseHaptics::setVolumes(unsigned slot, uint16_t mask, uint8_t speaker, uint8_t headphone) {
+  std::lock_guard<std::mutex> lock(registryMutex);
+  if (slot >= registry.size() || !registry[slot]) return;
+  if (mask & ML_DS_OUT_SPEAKER_VOLUME) registry[slot]->speakerVolume = speaker;
+  if (mask & ML_DS_OUT_HEADPHONE_VOLUME) registry[slot]->headphoneVolume = headphone;
 }
 
 bool DualSenseHaptics::speakerReady(unsigned slot) {
@@ -1086,6 +1103,8 @@ void DualSenseHaptics::receive(uint16_t, uint32_t, const uint8_t*, uint16_t) {}
 bool DualSenseHaptics::speakerReady(unsigned) { return false; }
 void DualSenseHaptics::resetSpeakerGenerationFloor() {}
 uint64_t DualSenseHaptics::speakerOwner(unsigned) { return 0; }
+void DualSenseHaptics::setHeadphones(unsigned, bool) {}
+void DualSenseHaptics::setVolumes(unsigned, uint16_t, uint8_t, uint8_t) {}
 void DualSenseHaptics::receiveSpeaker(uint16_t, uint64_t, uint32_t, uint32_t, uint64_t,
                                       uint16_t, const uint8_t *, uint16_t) {}
 #endif

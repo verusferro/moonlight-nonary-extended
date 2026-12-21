@@ -2,6 +2,7 @@
 // Exercise the actual resampler, worker, bounded input queue and stop behavior
 // with an in-memory HID output. No physical device is opened.
 #include "../../app/streaming/input/dualsensehaptics.cpp"
+#include "../../app/streaming/input/dualsensejack.h"
 #include "../../app/streaming/input/dualsensetriggers.h"
 #include <ControllerSpeakerPcm.h>
 #include <cmath>
@@ -9,6 +10,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <future>
+#include <utility>
 #include <vector>
 
 static void require(bool condition, const char* message) {
@@ -398,6 +400,56 @@ static void testSpeakerRendererRouting() {
           "speaker-only endpoint output silences actuator channels");
 }
 
+static void testControls() {
+    const auto all = makeDualSenseControlsReport(ML_DS_OUT_ALL_MASK, 0x15, 1, 2, 0x4b, 0x5a);
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&all);
+    require(bytes[0] == 0x30 && bytes[1] == 0x11 && bytes[38] == 0x01, "LED and volume validity flags");
+    require(bytes[4] == 0x5a && bytes[5] == 0x4b && bytes[8] == 2 && bytes[42] == 1 && bytes[43] == 0x35,
+            "LED and volume offsets");
+    const auto mute = makeDualSenseControlsReport(ML_DS_OUT_MIC_LED, 0x15, 1, 0, 0x4b, 0x5a);
+    require(mute.validFlag0 == 0 && mute.validFlag1 == 0x01 && mute.validFlag2 == 0 && mute.playerLeds == 0 &&
+            mute.speakerVolume == 0, "fields outside the mask stay invalid");
+}
+
+#ifdef __linux__
+#include <sys/socket.h>
+#include <unistd.h>
+static void testJack() {
+    std::array<uint8_t, 78> usb{}, bluetooth{};
+    usb[0] = 0x01; usb[54] = 0x0b;             // headphones, headset mic, USB data bit
+    bluetooth[0] = 0x31; bluetooth[55] = 0x04; // muted
+    require(DualSenseJack::parse(usb.data(), 64) == 3, "USB status byte");
+    require(DualSenseJack::parse(bluetooth.data(), 78) == 4, "Bluetooth status byte");
+    require(DualSenseJack::parse(usb.data(), 10) == -1, "short Bluetooth report has no status");
+
+    int pair[2];
+    require(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK, 0, pair) == 0, "fake hidraw");
+    std::mutex mutex;
+    std::vector<int> calls;
+    bool refuse = true;
+    const auto count = [&] { std::lock_guard<std::mutex> lock(mutex); return calls.size(); };
+    const auto waitFor = [&](size_t n) {
+        for (int i = 0; i < 100 && count() < n; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        require(count() == n, "jack state reported");
+    };
+    {
+        DualSenseJack jack(pair[0], [&](uint8_t flags) {
+            std::lock_guard<std::mutex> lock(mutex);
+            calls.push_back(flags);
+            return !std::exchange(refuse, false);
+        });
+        const auto send = [&](uint8_t status) { usb[54] = status; require(write(pair[1], usb.data(), 64) == 64, "send"); };
+        send(0x08); waitFor(1);               // refused, so not remembered
+        send(0x08); waitFor(2);
+        send(0x08); std::this_thread::sleep_for(std::chrono::milliseconds(600));
+        require(count() == 2, "unchanged state is not repeated");
+        send(0x08); send(0x09); waitFor(3);   // only the newest report counts
+        require(calls[0] == 0 && calls[1] == 0 && calls[2] == 1, "jack flags");
+        close(pair[1]);                       // unplugged: the watcher ends by itself
+    }
+}
+#endif
+
 static void testTriggers() {
     uint8_t left[DS_EFFECT_PAYLOAD_SIZE], right[DS_EFFECT_PAYLOAD_SIZE];
     for (unsigned i = 0; i < DS_EFFECT_PAYLOAD_SIZE; ++i) {
@@ -568,6 +620,13 @@ static void testBluetoothSpeakerAndHaptics() {
         playback->receiveSpeaker(owner, 1, i, i * 240, 0, speaker.data(), 240);
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
+    playback->headphones = true;
+    playback->headphoneVolume = 0x40;
+    for (unsigned i = 50; i < 60; ++i) {
+        playback->receiveSpeaker(owner, 1, i, i * 240, 0, speaker.data(), 240);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    bool headphones = false;
     bool combined = false;
     bool speakerOnly = false;
     bool decodedSpeaker = false;
@@ -597,6 +656,14 @@ static void testBluetoothSpeakerAndHaptics() {
             }
             require(MlHapticsRead32(report.data() + report.size() - 4) == ~crc,
                     "Bluetooth speaker report CRC covers the entire payload");
+            if (report[20] == 0x00) {
+                require(report[13] == 0x90 && report[17] == 0x40 && report[76] == 0x96 && report[77] == 200,
+                        "headphone route selects the 3.5 mm output and its volume");
+                headphones = true;
+                continue;
+            }
+            require(!headphones && report[13] == 0xa0 && report[18] == 0x64 && report[20] == 0x30,
+                    "speaker route is unchanged");
             if (report[76] == 0x93) {
                 speakerOnly = report[77] == 200;
                 continue;
@@ -619,6 +686,7 @@ static void testBluetoothSpeakerAndHaptics() {
     require(combined, "speaker playback retains independent nonzero actuator data");
     require(decodedSpeaker, "combined report carries nonzero speaker audio");
     require(speakerOnly, "speaker-only playback stops writing haptic samples");
+    require(headphones, "plugged headphones receive the speaker stream");
     { std::lock_guard<std::mutex> lock(playback->mutex); playback->stopped = true; }
     playback->wake.notify_all();
     playback->worker.join();
@@ -656,6 +724,10 @@ int main(int argc, char** argv) {
             return 0;
         }
         testTriggers();
+        testControls();
+#ifdef __linux__
+        testJack();
+#endif
         require(!DualSenseHaptics::attach(16, nullptr), "invalid controller slot");
         require(!DualSenseHaptics::attach(0, nullptr), "missing waveform controller");
         // Compare CRC against an independent bit-at-a-time reference including

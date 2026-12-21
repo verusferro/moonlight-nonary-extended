@@ -1,4 +1,5 @@
 #include "streaming/session.h"
+#include <ControllerDualSense.h>
 #include <ControllerHaptics.h>
 #include <ControllerSpeakerPcm.h>
 
@@ -590,6 +591,23 @@ void SdlInputHandler::sendControllerArrival(GamepadState* state)
 #endif
 }
 
+void SdlInputHandler::attachDualSenseJack(GamepadState* state)
+{
+    delete state->jack;
+    state->jack = nullptr;
+    // Merged controllers share player 0: only the first one reports its jack.
+    if (!m_MultiController && state != &m_GamepadState[0]) return;
+    state->jack = DualSenseJack::open(state->controller, [slot = uint8_t(state->index)](uint8_t flags) {
+        const int err = LiSendDualSenseAudioStatusEvent(slot, flags);
+        if (err != 0 && err != LI_ERR_UNSUPPORTED) return false;
+        DualSenseHaptics::setHeadphones(slot, flags & ML_DS_AUDIO_HEADPHONES_CONNECTED);
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "DualSense player %u jack: headphones %d, headset mic %d, muted %d",
+                    slot, !!(flags & ML_DS_AUDIO_HEADPHONES_CONNECTED),
+                    !!(flags & ML_DS_AUDIO_HEADSET_MIC_CONNECTED), !!(flags & ML_DS_AUDIO_MIC_MUTED));
+        return true;
+    }).release();
+}
+
 void SdlInputHandler::initializeControllers()
 {
     // The host uses the first arrival for a player until disconnect. In merged
@@ -798,6 +816,8 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
             type == LI_CTYPE_PS;
 
         sendControllerArrival(state);
+
+        attachDualSenseJack(state);
 #else
 
         // Send an empty event to tell the PC we've arrived
@@ -817,6 +837,7 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
                 SDL_RemoveTimer(state->mouseEmulationTimer);
             }
 
+            delete state->jack;
             if (state->hapticsAttached) DualSenseHaptics::detach(state->index);
             SDL_GameControllerClose(state->controller);
 
@@ -1065,7 +1086,7 @@ void SdlInputHandler::setControllerLED(uint16_t controllerNumber, uint8_t r, uin
 #endif
 }
 
-void SdlInputHandler::setAdaptiveTriggers(uint16_t controllerNumber, DualSenseOutputReport *report)
+void SdlInputHandler::sendDualSenseOutput(uint16_t controllerNumber, DualSenseOutputReport *report)
 {
 #if SDL_VERSION_ATLEAST(2, 0, 16)
     if (controllerNumber < MAX_GAMEPADS && report != nullptr) {
@@ -1081,10 +1102,12 @@ void SdlInputHandler::setAdaptiveTriggers(uint16_t controllerNumber, DualSenseOu
             const int rc = SDL_GameControllerSendEffect(state->controller, report, sizeof(*report));
             sent = true;
             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                        "Adaptive triggers player %d slot %d flags 0x%x types %u/%u rc %d%s",
+                        "DualSense output player %d slot %d flags 0x%x/0x%x/0x%x triggers %u/%u rc %d%s",
                         controllerNumber,
                         i,
                         report->validFlag0,
+                        report->validFlag1,
+                        report->validFlag2,
                         report->leftTriggerEffectType,
                         report->rightTriggerEffectType,
                         rc,
@@ -1092,7 +1115,7 @@ void SdlInputHandler::setAdaptiveTriggers(uint16_t controllerNumber, DualSenseOu
         }
         if (!sent) {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
-                        "Adaptive triggers for player %d had no PS5 gamepad",
+                        "DualSense output for player %d had no PS5 gamepad",
                         controllerNumber);
         }
     }
