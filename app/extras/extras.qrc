@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/gui">
+        <file>ExtrasControllerSettings.qml</file>
+        <file>ExtrasStatsSettings.qml</file>
+        <file>ExtrasVideoSettings.qml</file>
+    </qresource>
+</RCC>
