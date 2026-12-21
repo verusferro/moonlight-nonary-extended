@@ -7,6 +7,8 @@
 #include "utils.h"
 #include "streaming/session.h"
 #include "diagnostics/gputrace.h"
+#include "extras/extrassettings.h" // extras:
+#include "extras/extrasstats.h"
 
 #ifdef HAVE_H264BITSTREAM
 #include <h264_stream.h>
@@ -3191,7 +3193,9 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
             addVideoStats(m_ActiveWndVideoStats, lastTwoWndStats);
 
             char text[4096];
-            stringifyVideoStats(lastTwoWndStats, text, sizeof(text));
+            const bool detailed = ExtrasSettings::get()->detailedStats(); // extras:
+            stringifyVideoStats(lastTwoWndStats, text, sizeof(text), detailed);
+            if (detailed) ExtrasStats::append(text, sizeof(text), m_BwTracker);
             Session::get()->getOverlayManager().updateOverlayText(Overlay::OverlayDebug, text,
                 m_Pacer && Session::get()->getOverlayManager().isTimingGraphEnabled() ?
                     m_Pacer->timingGraphSnapshot() : Overlay::TimingGraphSnapshot{});

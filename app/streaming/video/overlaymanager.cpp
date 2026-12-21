@@ -517,6 +517,9 @@ void OverlayManager::setStatusMessage(StatusSource source, const std::string& te
         const auto& host = m_StatusMessages[static_cast<int>(StatusSource::HostLaunch)];
         if (!combined.empty() && !host.empty()) combined += "\n\n";
         combined += host;
+        const auto& extras = m_StatusMessages[static_cast<int>(StatusSource::Extras)]; // extras:
+        if (!combined.empty() && !extras.empty()) combined += "\n\n";
+        combined += extras;
         auto& overlay = m_Overlays[OverlayStatusUpdate];
         if (combined == overlay.text && overlay.enabled == !combined.empty()) return;
         SDL_utf8strlcpy(overlay.text, combined.c_str(), sizeof(overlay.text));
@@ -655,7 +658,7 @@ void OverlayManager::run()
     std::array<int, OverlayMax> rasterFontSizes{}; // Worker-owned font cache sizes.
     for (;;) {
         OverlayType type;
-        char text[1024];
+        char text[sizeof(m_Overlays[0].text)]; // extras: was 1024
         bool enabled, drawText;
         int fontSize, outputWidth, outputHeight;
         std::shared_ptr<const TimingGraphSnapshot> graph;

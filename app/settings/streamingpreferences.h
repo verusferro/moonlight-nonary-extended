@@ -22,6 +22,7 @@ public:
         bool hdr;
         bool bitrateOverridden;
         bool fpsOverridden;
+        bool tenBitSdr = false; // extras: hdr is then set too, for the codec choice
     };
 
     static StreamingPreferences* get(QQmlEngine *qmlEngine = nullptr);

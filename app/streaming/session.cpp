@@ -14,6 +14,8 @@
 #include <QDir>
 #include "session.h"
 #include "settings/streamingpreferences.h"
+#include "extras/extrasvideo.h" // extras:
+#include "extras/extrassettings.h" // extras:
 #include "backend/systemproperties.h"
 #include "streaming/streamutils.h"
 #ifdef Q_OS_DARWIN
@@ -665,7 +667,8 @@ bool Session::populateDecoderProperties(SDL_Window* window, int frameRate, bool 
 
 Session::Session(NvComputer* computer, NvApp& app, StreamingPreferences *preferences)
     : m_Preferences(preferences ? preferences : StreamingPreferences::get()),
-      m_RequestedVideo(m_Preferences->videoSettingsForApp(preferences ? QString() : computer->uuid, app.id)),
+      m_RequestedVideo(ExtrasVideo::withTenBitSdr( // extras:
+          m_Preferences->videoSettingsForApp(preferences ? QString() : computer->uuid, app.id), ExtrasSettings::get()->tenBitSdr())),
       m_IsFullScreen(m_Preferences->windowMode != StreamingPreferences::WM_WINDOWED || !WMUtils::isRunningDesktopEnvironment()),
       m_Computer(computer),
       m_App(app),
@@ -732,7 +735,8 @@ void Session::qualifyPresentation(SDL_Window* window, int refresh)
         settings.preferNativePresenter;
     // The playback renderer qualifies the actual device and swapchain during initialization.
     settings.ultraLowLatencyVrr = settings.preferNativePresenter && settings.requestLowLatency &&
-        (window == m_Window || StreamUtils::supportsUltraLowLatencyVrr(window, refresh, m_RequestedVideo.hdr));
+        (window == m_Window || StreamUtils::supportsUltraLowLatencyVrr(window, refresh,
+            m_RequestedVideo.hdr && !m_RequestedVideo.tenBitSdr)); // extras: SDR output
 #if defined(Q_OS_DARWIN) && defined(HAVE_FFMPEG)
     if (settings.preferNativePresenter && settings.requestLowLatency && window == m_Window) {
         settings.ultraLowLatencyVrr = timing.nativeFullscreen &&
@@ -1287,6 +1291,7 @@ bool Session::initialize(QQuickWindow* qtWindow)
 
 void Session::emitLaunchWarning(QString text)
 {
+    if (m_RequestedVideo.tenBitSdr) text.replace("HDR", "10-bit SDR"); // extras:
     if (m_Preferences->configurationWarnings) {
         // Queue this launch warning to be displayed after validation
         m_LaunchWarnings.append(text);
@@ -2117,6 +2122,7 @@ bool Session::startConnectionAsync()
                       m_InputHandler->getAttachedPlayStationGamepadMask(),
                       !m_Preferences->multiController,
                       m_PresentationSettings.hostAdaptiveHint,
+                      m_RequestedVideo.tenBitSdr, // extras:
                       rtspSessionUrl,
                       launchWarning);
     } catch (const GfeHttpResponseException& e) {
@@ -2253,7 +2259,7 @@ bool Session::startConnectionAsync()
                                                    &m_AudioCallbacks,
                                                    NULL, 0, NULL, 0,
 #if (defined(Q_OS_WIN) || defined(Q_OS_LINUX)) && SDL_VERSION_ATLEAST(2, 24, 0)
-                                                   DualSenseHaptics::receiveSpeaker,
+                                                   ControllerExtras::receiveSpeaker, // extras: applies the volume
 #else
                                                    nullptr,
 #endif
@@ -2665,6 +2671,9 @@ void Session::exec()
             case SDL_CODE_GAMECONTROLLER_DUALSENSE_OUTPUT:
                 m_InputHandler->sendDualSenseOutput((uint16_t)(uintptr_t)event.user.data1,
                                                     (DualSenseOutputReport *)event.user.data2);
+                break;
+            case SDL_CODE_EXTRAS: // extras:
+                m_InputHandler->handleExtrasEvent(&event.user);
                 break;
             case SDL_CODE_STEAM_CONTROLLER_LINK:
                 m_InputHandler->handleSteamControllerEvent(&event.user);

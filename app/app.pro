@@ -662,6 +662,8 @@ RESOURCES += \
     resources.qrc \
     qml.qrc
 
+include(extras/extras.pri) # extras:
+
 TRANSLATIONS += \
     languages/qml_zh_CN.ts \
     languages/qml_de.ts \

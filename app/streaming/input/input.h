@@ -7,6 +7,7 @@
 #include "dualsensejack.h"
 #include "dualsensetriggers.h"
 #include "steamcontroller/steamcontrollersdl.h"
+#include "extras/controllerextras.h" // extras:
 
 #include <memory>
 
@@ -103,6 +104,8 @@ public:
 
     void handleJoystickArrivalEvent(SDL_JoyDeviceEvent* event);
 
+    void handleExtrasEvent(const SDL_UserEvent* event); // extras: these are defined in extras/controllerextras.cpp
+
     // SDL_CODE_STEAM_CONTROLLER_LINK: a Steam Controller (2026) link came or went (main thread).
     void handleSteamControllerEvent(SDL_UserEvent* event);
 
@@ -174,6 +177,13 @@ private:
     void sendControllerArrival(GamepadState* state);
 
     void attachDualSenseJack(GamepadState* state);
+
+    // extras:
+    ControllerExtras m_Extras;
+    uint8_t extrasControllerType(GamepadState* state);
+    bool extrasHandleButton(GamepadState* state, const SDL_ControllerButtonEvent* event);
+    void extrasHandleBattery(GamepadState* state, SDL_JoystickPowerLevel level);
+    void extrasAnnounceAgain(GamepadState* state);
 
     void sendGamepadState(GamepadState* state);
 

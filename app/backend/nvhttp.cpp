@@ -351,6 +351,7 @@ NvHTTP::startApp(QString verb,
                  int playStationGamepadMask,
                  bool persistGameControllersOnDisconnect,
                  bool clientVrrRequested,
+                 bool tenBitSdr, // extras:
                  QString& rtspSessionUrl,
                  LaunchWarning::Warning& launchWarning)
 {
@@ -388,6 +389,7 @@ NvHTTP::startApp(QString verb,
                                    // (Vibeshine: 1000 Hz virtual display in its Automatic mode).
                                    // Other hosts ignore unknown launch parameters.
                                    (clientVrrRequested ? "&clientVrrRequested=1" : "")+
+                                   (tenBitSdr ? "&prefer10BitSdr=1" : "")+ // extras: our host then keeps HDR off
                                    LiGetLaunchUrlQueryParameters(),
                                    LAUNCH_TIMEOUT_MS);
 

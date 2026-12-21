@@ -1646,6 +1646,8 @@ FocusScope {
                                     :
                                       qsTr("HDR streaming is not supported on this PC.")
                 }
+
+                Loader { width: parent.width; source: "ExtrasVideoSettings.qml" } // extras:
             }
         }
 
@@ -2382,6 +2384,8 @@ FocusScope {
                     ToolTip.text: qsTr("Allows Moonlight to capture gamepad inputs even if it's not the current window in focus")
                 }
 
+                Loader { width: parent.width; source: "ExtrasControllerSettings.qml" } // extras:
+
                 ConsoleCheckBox {
                     id: steamControllerCheck
                     hoverEnabled: true
@@ -2911,6 +2915,8 @@ FocusScope {
                                   qsTr("You can toggle it at any time while streaming using Ctrl+Alt+Shift+S or Select+L1+R1+X.") + "\n\n" +
                                   qsTr("The performance overlay is not supported on Steam Link or Raspberry Pi.")
                 }
+
+                Loader { width: parent.width; source: "ExtrasStatsSettings.qml" } // extras:
 
                 ConsoleCheckBox {
                     id: showFrametimeGraph

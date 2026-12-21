@@ -20,7 +20,7 @@ enum OverlayType {
     OverlayMax
 };
 
-enum class StatusSource { Network, PacketLoss, ClientPacing, Mouse, HostLaunch, Count };
+enum class StatusSource { Network, PacketLoss, ClientPacing, Mouse, HostLaunch, Extras /* extras: */, Count };
 
 class IOverlayRenderer
 {
@@ -91,7 +91,7 @@ private:
         int fontSize = 0;
         int outputWidth = 0, outputHeight = 0;
         SDL_Color color = {};
-        char text[1024] = {};
+        char text[4096] = {}; // extras: was 1024, too small for the detailed statistics
 
         TTF_Font* font = nullptr; // Owned exclusively by the overlay worker.
         SDL_Surface* surface = nullptr; // Atomic ownership transfer to renderer.

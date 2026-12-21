@@ -155,6 +155,7 @@ void SdlInputHandler::sendGamepadBatteryState(GamepadState* state, SDL_JoystickP
     }
 
     LiSendControllerBatteryEvent(state->index, batteryState, batteryPercentage);
+    extrasHandleBattery(state, level); // extras:
 }
 
 Uint32 SdlInputHandler::mouseEmulationTimerCallback(Uint32 interval, void *param)
@@ -286,6 +287,8 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
             break;
         }
     }
+
+    if (extrasHandleButton(state, event)) return; // extras:
 
     if (event->state == SDL_PRESSED) {
         state->buttons |= k_ButtonMap[event->button];
@@ -575,7 +578,7 @@ void SdlInputHandler::sendControllerArrival(GamepadState* state)
         capabilities |= LI_CCAP_RGB_LED;
     }
 
-    uint8_t type = moonlightControllerType(state->controller);
+    uint8_t type = extrasControllerType(state); // extras: was moonlightControllerType(state->controller)
 
     if (state->hapticsAttached) capabilities |= LI_CCAP_HAPTICS_PCM;
     const uint64_t speakerOwner = DualSenseHaptics::speakerOwner(state->index);
@@ -788,8 +791,9 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
             SDL_free((void*)mapping);
         }
 
-        state->hapticsAttached = DualSenseHaptics::attach(state->index, state->controller);
-        state->speakerPcmAttached =
+        state->hapticsAttached = ControllerExtras::hapticsEnabled() && // extras:
+            DualSenseHaptics::attach(state->index, state->controller);
+        state->speakerPcmAttached = ControllerExtras::speakerEnabled() && // extras:
             DualSenseHaptics::speakerReady(state->index);
 
         // Add this gamepad to the gamepad mask
@@ -1243,6 +1247,7 @@ int SdlInputHandler::getAttachedPlayStationGamepadMask()
 #else
         isPlayStationController = SDL_JoystickGetDeviceVendor(i) == 0x054c;
 #endif
+        isPlayStationController = ControllerExtras::announcedAsPlayStation(isPlayStationController); // extras:
         if (isPlayStationController && (!m_MultiController || count < MAX_GAMEPADS)) {
             mask |= 1 << (m_MultiController ? count : 0);
         }

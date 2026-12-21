@@ -6,6 +6,7 @@
 #include "plvkswapchain.h"
 #include "../videothreadpriority.h"
 
+#include "extras/extrassettings.h" // extras:
 #include "streaming/session.h"
 #include "streaming/streamutils.h"
 #include "streaming/video/vrrrenderpolicy.h"
@@ -1228,7 +1229,8 @@ bool PlVkRenderer::createSwapchain(int depth)
     vkSwapchainParams.present_mode = m_VkPresentMode;
     vkSwapchainParams.swapchain_depth = depth;
 #if PL_API_VER >= 338
-    vkSwapchainParams.disable_10bit_sdr = true; // Some drivers don't dither 10-bit SDR output correctly
+    // Some drivers don't dither 10-bit SDR output correctly
+    vkSwapchainParams.disable_10bit_sdr = !ExtrasSettings::get()->tenBitSdr(); // extras: was true
 #endif
 
     {
